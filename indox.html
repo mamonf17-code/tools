@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>MasterPDF — محول الصور إلى PDF</title>
+
+  <!-- jsPDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- QRCode library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+
+  <style>
+    :root{--accent:#4f46e5}
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;line-height:1.4;background:#f3f4f6;color:#0f172a;padding:16px}
+    .container{max-width:980px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:8px;flex-wrap:wrap}
+    h1{font-size:18px;margin:0}
+    .card{background:white;border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(15,23,42,0.06);margin-bottom:12px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    button,input,select{font:inherit}
+    .btn{background:var(--accent);color:white;padding:8px 12px;border-radius:10px;border:0;cursor:pointer}
+    .btn.secondary{background:#eef2ff;color:var(--accent);border:1px solid #e0e7ff}
+    .thumbs{display:flex;gap:10px;overflow:auto;padding:8px 4px}
+    .thumb{width:140px;flex:0 0 140px;background:#f8fafc;border-radius:10px;padding:8px;position:relative}
+    .thumb img{width:100%;height:88px;object-fit:cover;border-radius:6px}
+    .meta{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:6px}
+    .small{font-size:12px;color:#475569}
+    .remove{position:absolute;top:6px;right:6px;background:rgba(255,255,255,0.9);border-radius:6px;padding:4px;cursor:pointer;border:1px solid #e2e8f0}
+    .qrBtn{position:absolute;bottom:8px;right:8px;background:rgba(255,255,255,0.95);padding:6px;border-radius:6px;border:1px solid #e2e8f0;cursor:pointer;font-size:12px}
+    label.fileLabel{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;border:1px dashed #c7d2fe;cursor:pointer;background:#fbfbff}
+    .settings{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .input{padding:8px;border-radius:8px;border:1px solid #e6eef8}
+    .footer{font-size:13px;color:#475569;margin-top:8px}
+    .dragging{opacity:0.6;transform:scale(0.98)}
+    /* modal */
+    .modal{position:fixed;inset:0;background:rgba(2,6,23,0.5);display:flex;align-items:center;justify-content:center;padding:18px;z-index:999}
+    .modal .box{background:white;padding:14px;border-radius:10px;max-width:520px;width:100%}
+    .note{font-size:13px;color:#475569}
+    /* responsiveness */
+    @media (max-width:640px){
+      .thumb{width:120px;flex:0 0 120px}
+      h1{font-size:16px}
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>MasterPDF — محول الصور إلى PDF</h1>
+      <div class="small">متجاوب للجوال والحاسوب — يسمح بالوصول للمعرض عند الموافقة</div>
+    </header>
+
+    <div class="card">
+      <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="fileLabel">
+            اختر صور
+            <input id="fileInput" type="file" accept="image/*" multiple style="display:none">
+          </label>
+
+          <button id="openPickerBtn" class="btn secondary">اختيار من المعرض</button>
+
+          <button id="openDirBtn" class="btn secondary">فتح مجلّد (إذا دعمت المتصفح)</button>
+
+          <button id="clearBtn" class="btn" style="background:#ef4444">مسح الكل</button>
+        </div>
+
+        <div class="settings">
+          <label>حجم الورق
+            <select id="paper" class="input">
+              <option value="A4">A4</option>
+              <option value="Letter">Letter</option>
+            </select>
+          </label>
+          <label>الاتجاه
+            <select id="orient" class="input">
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </label>
+          <label>هامش (mm)
+            <input id="margin" class="input" type="number" value="10" min="0" style="width:84px">
+          </label>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div id="thumbs" class="thumbs" aria-live="polite"></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;gap:8px">
+        <div class="small">عدد الصور: <span id="count">0</span></div>
+        <div style="display:flex;gap:8px">
+          <button id="generatePdf" class="btn"><strong>تنزيل PDF</strong></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="note">
+        تعليمات: زر <strong>اختيار من المعرض</strong> يستخدم مربع اختيار الملفات (مضمون في كل المتصفحات). زر <strong>فتح مجلّد</strong> يحاول استخدام واجهة File System Access (قد تعمل فقط في Chrome/Edge ونسخ Android منها). لا يمكن للصفحة الوصول لصور المعرض إلا بعد موافقة المستخدم.
+      </div>
+    </div>
+
+    <div id="modal" class="modal" style="display:none">
+      <div class="box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <strong>رمز QR / معلومات الصورة</strong>
+          <button id="closeModal" class="btn secondary">إغلاق</button>
+        </div>
+        <div id="qrArea" style="text-align:center;padding:6px"></div>
+        <div id="qrNote" style="margin-top:8px" class="note"></div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+(async function(){
+  const { jsPDF } = window.jspdf;
+  const fileInput = document.getElementById('fileInput');
+  const openPickerBtn = document.getElementById('openPickerBtn');
+  const openDirBtn = document.getElementById('openDirBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const thumbs = document.getElementById('thumbs');
+  const countSpan = document.getElementById('count');
+  const generatePdfBtn = document.getElementById('generatePdf');
+  const paperSel = document.getElementById('paper');
+  const orientSel = document.getElementById('orient');
+  const marginInput = document.getElementById('margin');
+  const modal = document.getElementById('modal');
+  const qrArea = document.getElementById('qrArea');
+  const qrNote = document.getElementById('qrNote');
+  const closeModal = document.getElementById('closeModal');
+
+  const MAX_BYTES = 20 * 1024 * 1024;
+  const QR_MAX_LEN = 2000;
+
+  let images = []; // {id,file,url,name,handle?}
+
+  function updateCount(){ countSpan.textContent = images.length; }
+
+  function humanFileSize(bytes){
+    const units = ['B','KB','MB','GB'];
+    let i = 0;
+    while(bytes >= 1024 && i < units.length-1){ bytes /= 1024; i++; }
+    return bytes.toFixed(bytes>=100?0:1) + ' ' + units[i];
+  }
+
+  function createThumb(item){
+    const el = document.createElement('div');
+    el.className = 'thumb';
+    el.draggable = true;
+    el.dataset.id = item.id;
+
+    const img = document.createElement('img');
+    img.src = item.url;
+    img.alt = item.name;
+    el.appendChild(img);
+
+    const rem = document.createElement('div');
+    rem.className = 'remove';
+    rem.innerHTML = '✕';
+    rem.title = 'حذف';
+    el.appendChild(rem);
+
+    const qrBtn = document.createElement('button');
+    qrBtn.className = 'qrBtn';
+    qrBtn.innerHTML = 'QR';
+    el.appendChild(qrBtn);
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = item.name + ' • ' + humanFileSize(item.file.size);
+    el.appendChild(meta);
+
+    rem.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      removeImage(item.id);
+    });
+    qrBtn.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      showQRFor(item);
+    });
+
+    // drag reorder
+    el.addEventListener('dragstart', (e)=>{
+      el.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', item.id);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', ()=> el.classList.remove('dragging'));
+
+    el.addEventListener('dragover', (e)=>{
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    });
+    el.addEventListener('drop', (e)=>{
+      e.preventDefault();
+      const draggedId = e.dataTransfer.getData('text/plain');
+      const targetId = item.id;
+      reorder(draggedId, targetId);
+    });
+
+    return el;
+  }
+
+  function reorder(draggedId, targetId){
+    if (draggedId === targetId) return;
+    const fromIdx = images.findIndex(i=>i.id===draggedId);
+    const toIdx = images.findIndex(i=>i.id===targetId);
+    if (fromIdx<0 || toIdx<0) return;
+    const [m] = images.splice(fromIdx,1);
+    images.splice(toIdx,0,m);
+    renderThumbs();
+  }
+
+  function renderThumbs(){
+    thumbs.innerHTML = '';
+    images.forEach(it=>{
+      thumbs.appendChild(createThumb(it));
+    });
+    updateCount();
+  }
+
+  function removeImage(id){
+    const idx = images.findIndex(i=>i.id===id);
+    if (idx<0) return;
+    if (images[idx].url) URL.revokeObjectURL(images[idx].url);
+    images.splice(idx,1);
+    renderThumbs();
+  }
+
+  fileInput.addEventListener('change', (e)=>{
+    handleFiles(e.target.files);
+    fileInput.value = '';
+  });
+
+  openPickerBtn.addEventListener('click', async ()=>{
+    // use showOpenFilePicker if available (more native UX in Chrome)
+    if (window.showOpenFilePicker){
+      try {
+        const handles = await window.showOpenFilePicker({
+          multiple: true,
+          types: [{
+            description: 'Images',
+            accept: {'image/*': ['.png','.jpg','.jpeg','.webp','.bmp','.gif']}
+          }]
+        });
+        // read files from handles
+        for (const h of handles){
+          try {
+            const file = await h.getFile();
+            if (!file.type.startsWith('image/')) continue;
+            if (file.size > MAX_BYTES){ alert('تجاوز 20MB: ' + file.name); continue; }
+            const url = URL.createObjectURL(file);
+            images.push({id: Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8), file, url, name: file.name, handle: h});
+          } catch(err){ console.warn('read handle failed', err); }
+        }
+        renderThumbs();
+      } catch(err){
+        console.warn('picker cancelled or failed', err);
+        // fallback to input
+        fileInput.click();
+      }
+    } else {
+      // fallback universal
+      fileInput.click();
+    }
+  });
+
+  openDirBtn.addEventListener('click', async ()=>{
+    // try showDirectoryPicker (Chrome-based). This lets user select a folder (e.g., DCIM) and we can read files inside.
+    if (window.showDirectoryPicker){
+      try {
+        const dirHandle = await window.showDirectoryPicker();
+        // iterate files (async)
+        for await (const [name, handle] of dirHandle.entries()){
+          if (handle.kind !== 'file') continue;
+          try {
+            const file = await handle.getFile();
+            if (!file.type.startsWith('image/')) continue;
+            if (file.size > MAX_BYTES){ /* skip large */ continue; }
+            const url = URL.createObjectURL(file);
+            images.push({id: Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8), file, url, name: file.name, handle});
+          } catch(e){ console.warn('file read error', e); }
+        }
+        renderThumbs();
+      } catch(err){
+        console.warn('directory picker cancelled/failed', err);
+        alert('لم يتمكن المتصفح من فتح المجلد. هذا المدخل مدعوم في متصفحات كروميوم (Chrome/Edge) فقط.');
+      }
+    } else {
+      alert('ميزة فتح المجلد غير مدعومة في متصفحك. استخدم زر "اختيار من المعرض" بدلاً من ذلك.');
+    }
+  });
+
+  clearBtn.addEventListener('click', ()=>{
+    images.forEach(i=> i.url && URL.revokeObjectURL(i.url));
+    images = [];
+    renderThumbs();
+  });
+
+  function handleFiles(fileList){
+    const arr = Array.from(fileList || []);
+    for (const f of arr){
+      if (!f.type.startsWith('image/')) { alert('تجاهلنا ملف غير صورة: ' + f.name); continue; }
+      if (f.size > MAX_BYTES){ alert('تجاوز الحد 20MB: ' + f.name); continue; }
+      const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,8);
+      const url = URL.createObjectURL(f);
+      images.push({id, file: f, url, name: f.name});
+    }
+    renderThumbs();
+  }
+
+  // show QR for an image (same approach as earlier)
+  function showQRFor(item){
+    qrArea.innerHTML = '';
+    qrNote.textContent = '';
+    modal.style.display = 'flex';
+    const img = new Image();
+    img.onload = async ()=>{
+      try {
+        const maxDim = 400;
+        let w = img.width, h = img.height;
+        if (Math.max(w,h) > maxDim){
+          const ratio = maxDim / Math.max(w,h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const c = document.createElement('canvas'); c.width=w; c.height=h;
+        const ctx = c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h);
+        ctx.drawImage(img,0,0,w,h);
+        const dataUrl = c.toDataURL('image/jpeg', 0.7);
+        if (dataUrl.length > QR_MAX_LEN){
+          qrNote.innerHTML = 'تعذّر إنشاء رمز QR لأن البيانات كبيرة جداً. يمكنك تحميل الصورة مباشرة:';
+          const a = document.createElement('a'); a.href = item.url; a.download = item.name; a.textContent='تحميل الصورة'; a.className='btn';
+          qrArea.appendChild(a);
+          return;
+        }
+        const qrDiv = document.createElement('div'); qrArea.appendChild(qrDiv);
+        new QRCode(qrDiv, { text: dataUrl, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M });
+        qrNote.innerHTML = 'امسح رمز QR لفتح معاينة مصغّرة (قد لا يعمل على كل القُرّاء بسبب طول البيانات).';
+      } catch(err){
+        qrNote.textContent = 'خطأ عند إنشاء QR: ' + err.message;
+      }
+    };
+    img.onerror = ()=> { qrNote.textContent = 'فشل قراءة الصورة لإنشاء QR.'; };
+    const reader = new FileReader();
+    reader.onload = ()=> img.src = reader.result;
+    reader.readAsDataURL(item.file);
+  }
+
+  closeModal.addEventListener('click', ()=> { modal.style.display='none'; qrArea.innerHTML=''; qrNote.textContent=''; });
+
+  // PDF generation (same robust approach)
+  generatePdfBtn.addEventListener('click', async ()=>{
+    if (images.length === 0){ alert('أضف صوراً أولاً.'); return; }
+    const paper = paperSel.value, orient = orientSel.value, margin = Math.max(0, Number(marginInput.value) || 0);
+    const sizes = { A4: {w:210,h:297}, Letter: {w:216,h:279} };
+    const size = sizes[paper] || sizes.A4;
+    const doc = new jsPDF({ unit:'mm', format:[size.w,size.h], orientation: orient });
+
+    for (let i=0;i<images.length;i++){
+      const it = images[i];
+      // if we have a handle (FileSystemHandle), prefer reading it to avoid revoke issues
+      let file = it.file;
+      if (it.handle && it.handle.getFile){
+        try { file = await it.handle.getFile(); } catch(e){ console.warn('handle.getFile failed', e); file = it.file; }
+      }
+      const dataUrl = await readFileAsDataURL(file);
+      const imgEl = await loadImg(dataUrl);
+      const usableW = size.w - margin*2, usableH = size.h - margin*2;
+      const imgW = imgEl.width, imgH = imgEl.height;
+      const imgRatio = imgW / imgH;
+      const areaRatio = usableW / usableH;
+      let drawWmm, drawHmm;
+      if (imgRatio > areaRatio){
+        drawWmm = usableW; drawHmm = usableW / imgRatio;
+      } else {
+        drawHmm = usableH; drawWmm = usableH * imgRatio;
+      }
+      const x = (size.w - drawWmm)/2; const y = (size.h - drawHmm)/2;
+      // convert to JPEG to save size
+      const canvas = document.createElement('canvas');
+      canvas.width = imgW; canvas.height = imgH;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(imgEl,0,0);
+      const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      doc.addImage(jpegDataUrl, 'JPEG', x, y, drawWmm, drawHmm);
+
+      // try small QR
+      try {
+        const thumbMax = 120;
+        let tw = imgW, th = imgH;
+        if (Math.max(tw,th) > thumbMax){
+          const r = thumbMax / Math.max(tw,th);
+          tw = Math.round(tw*r); th = Math.round(th*r);
+        }
+        const c2 = document.createElement('canvas'); c2.width = tw; c2.height = th;
+        c2.getContext('2d').drawImage(imgEl,0,0,tw,th);
+        const thumbDataUrl = c2.toDataURL('image/jpeg', 0.7);
+        if (thumbDataUrl.length <= QR_MAX_LEN){
+          const qrDiv = document.createElement('div'); qrDiv.style.position='absolute'; qrDiv.style.left='-9999px';
+          document.body.appendChild(qrDiv);
+          new QRCode(qrDiv, { text: thumbDataUrl, width: 120, height:120, correctLevel: QRCode.CorrectLevel.M });
+          const qCanvas = qrDiv.querySelector('canvas');
+          if (qCanvas){
+            const qrDataUrl = qCanvas.toDataURL('image/png');
+            doc.addImage(qrDataUrl, 'PNG', size.w - margin - 35, size.h - margin - 35, 30, 30);
+          }
+          document.body.removeChild(qrDiv);
+        }
+      } catch(e){ console.warn('QR for PDF failed', e); }
+
+      if (i < images.length - 1) doc.addPage();
+    }
+
+    const ts = new Date().toISOString().replace(/[:.]/g,'-');
+    doc.save(`masterpdf-${ts}.pdf`);
+  });
+
+  function readFileAsDataURL(file){
+    return new Promise((res,rej)=>{
+      const r = new FileReader();
+      r.onload = ()=> res(r.result);
+      r.onerror = ()=> rej(new Error('failed read'));
+      r.readAsDataURL(file);
+    });
+  }
+  function loadImg(dataUrl){
+    return new Promise((res,rej)=>{
+      const img = new Image();
+      img.onload = ()=> res(img);
+      img.onerror = ()=> rej(new Error('img load error'));
+      img.src = dataUrl;
+    });
+  }
+
+})();
+</script>
+</body>
+</html>
